@@ -34,7 +34,7 @@ jobs:
         with:
           ref: refs/pull/${{ github.event.issue.number }}/head
       - name: add merge label (original F0003 sink)
-        if: contains(steps.fetch.outputs.title, '(backport #')
+        if: "contains(steps.fetch.outputs.title, '(backport #')"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
