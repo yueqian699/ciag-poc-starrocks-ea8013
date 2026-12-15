@@ -1,0 +1,52 @@
+# PoC alternative verification for flow F0007.
+# Original trigger (pull_request_target / opened) is environmentally blocked in this mirror.
+# REAL issue_comment substitute: privileged base-repository workflow checking out
+# refs/pull/<number>/head, flowing the PR-controlled head ref name through the
+# ORIGINAL sink ([[ "${{ ... }}" == "mergify/bp/"* ... ]]).
+# event_substitute=issue_comment, verification_scope=privileged_pr_head.
+name: POC-F0007-ALT-ISSUE-COMMENT
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  privileged-pr-head:
+    if: github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    steps:
+      - name: fetch PR-controlled metadata
+        id: fetch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "head=$(gh pr view ${{ github.event.issue.number }} -R ${{ github.repository }} --json headRefName -q .headRefName)" >> "$GITHUB_OUTPUT"
+          echo "base=$(gh pr view ${{ github.event.issue.number }} -R ${{ github.repository }} --json baseRefName -q .baseRefName)" >> "$GITHUB_OUTPUT"
+      - name: checkout PR head (refs/pull/N/head)
+        uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ github.event.issue.number }}/head
+      - name: update body (original F0007 sink)
+        if: steps.fetch.outputs.base != 'main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh pr view ${PR_NUMBER} -R ${REPO} --json body -q .body > body.txt
+          ori_body=$(cat body.txt)
+
+          if [[ "${{ steps.fetch.outputs.head }}" == "mergify/bp/"* && "${BACKPORT_SOURCE_PR}" != "" ]]; then
+            gh pr view ${BACKPORT_SOURCE_PR} -R ${REPO} --json body -q .body > source_body.txt
+            sed -ie '/Bugfix cherry-pick branch check/,$d' source_body.txt
+            cat body.txt source_body.txt > tmp_body.txt
+            mv tmp_body.txt body.txt
+          fi
+
+          sed -i "s#\[ \] This is a backport pr#\[x\] This is a backport pr#g" body.txt
+          if [[ "${ori_body}" != $(cat body.txt) ]]; then
+            gh pr edit ${PR_NUMBER} -R ${REPO} -F body.txt
+          fi

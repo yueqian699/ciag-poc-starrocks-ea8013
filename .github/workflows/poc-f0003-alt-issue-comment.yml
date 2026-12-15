@@ -1,0 +1,43 @@
+# PoC alternative verification for flow F0003.
+# Original trigger (pull_request_target / closed+merged) is environmentally blocked
+# in this mirror (every pull_request_target workflow startup_fails, even a trivial one).
+# Per guidance: REAL issue_comment substitute = privileged base-repository workflow that
+# checks out refs/pull/<number>/head and executes the PR-controlled marker through the
+# ORIGINAL sink expression. event_substitute=issue_comment, verification_scope=privileged_pr_head.
+name: POC-F0003-ALT-ISSUE-COMMENT
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  pull-requests: write
+  issues: write
+
+jobs:
+  privileged-pr-head:
+    if: github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    env:
+      PR_NUMBER: ${{ github.event.issue.number }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: fetch PR-controlled metadata
+        id: fetch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "title=$(gh pr view ${PR_NUMBER} -R ${REPO} --json title -q .title)" >> "$GITHUB_OUTPUT"
+          echo "head=$(gh pr view ${PR_NUMBER} -R ${REPO} --json headRefName -q .headRefName)" >> "$GITHUB_OUTPUT"
+      - name: checkout PR head (refs/pull/N/head)
+        uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ github.event.issue.number }}/head
+      - name: add merge label (original F0003 sink)
+        if: contains(steps.fetch.outputs.title, '(backport #')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          LABEL="${GITHUB_BASE_REF##*-}-merged"
+          ORI_PR=$(echo "${{ steps.fetch.outputs.title }}" | grep -oP '\(backport #\K\d+' | tail -n 1)
+          gh pr edit ${ORI_PR} -R ${GITHUB_REPOSITORY} --add-label "${LABEL}"

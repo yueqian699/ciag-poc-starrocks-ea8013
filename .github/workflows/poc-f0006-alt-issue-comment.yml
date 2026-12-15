@@ -1,0 +1,45 @@
+# PoC alternative verification for flow F0006.
+# Original trigger (pull_request_target / opened) is environmentally blocked in this mirror.
+# REAL issue_comment substitute: privileged base-repository workflow checking out
+# refs/pull/<number>/head, flowing the PR-controlled title through the ORIGINAL sink.
+# event_substitute=issue_comment, verification_scope=privileged_pr_head.
+name: POC-F0006-ALT-ISSUE-COMMENT
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  privileged-pr-head:
+    if: github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    env:
+      REPO: ${{ github.repository }}
+    steps:
+      - name: fetch PR-controlled metadata
+        id: fetch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "title=$(gh pr view ${{ github.event.issue.number }} -R ${REPO} --json title -q .title)" >> "$GITHUB_OUTPUT"
+          echo "head=$(gh pr view ${{ github.event.issue.number }} -R ${REPO} --json headRefName -q .headRefName)" >> "$GITHUB_OUTPUT"
+      - name: checkout PR head (refs/pull/N/head)
+        uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ github.event.issue.number }}/head
+      - name: backport assign (original F0006 sink)
+        if: startsWith(steps.fetch.outputs.head, 'mergify/bp/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          ORI_PR=$(echo "${{ steps.fetch.outputs.title }}" | grep -oP '\(backport #\K\d+' | tail -n 1)
+          author=$(gh pr view ${ORI_PR} -R ${REPO} --json author -q '.author.login')
+          if [[ ! "${author}" =~ "mergify" ]]; then
+            gh pr edit ${PR_NUMBER} -R ${REPO} --add-assignee ${author} || true
+            echo "ORI_PR=${ORI_PR}" >> $GITHUB_OUTPUT
+          fi

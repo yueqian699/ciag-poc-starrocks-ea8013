@@ -1,0 +1,41 @@
+# PoC alternative verification for flow F0008.
+# Original trigger (pull_request_target / opened) is environmentally blocked in this mirror.
+# REAL issue_comment substitute: privileged base-repository workflow checking out
+# refs/pull/<number>/head, flowing the PR-controlled title through the ORIGINAL sink.
+# event_substitute=issue_comment, verification_scope=privileged_pr_head.
+name: POC-F0008-ALT-ISSUE-COMMENT
+
+on:
+  issue_comment:
+    types: [created]
+
+jobs:
+  privileged-pr-head:
+    if: github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    steps:
+      - name: fetch PR-controlled metadata
+        id: fetch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "title=$(gh pr view ${{ github.event.issue.number }} -R ${{ github.repository }} --json title -q .title)" >> "$GITHUB_OUTPUT"
+          echo "base=$(gh pr view ${{ github.event.issue.number }} -R ${{ github.repository }} --json baseRefName -q .baseRefName)" >> "$GITHUB_OUTPUT"
+          if gh pr view ${{ github.event.issue.number }} -R ${{ github.repository }} --json body -q .body | grep -qF '[x] This is a backport pr'; then
+            echo "has_backport_box=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_backport_box=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: checkout PR head (refs/pull/N/head)
+        uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ github.event.issue.number }}/head
+      - name: check backport pr's title (original F0008 sink)
+        if: steps.fetch.outputs.base != 'main' && steps.fetch.outputs.has_backport_box == 'true'
+        run: |
+          PR_TITLE=$(echo "${{ steps.fetch.outputs.title }}")
+          count=$(echo $PR_TITLE | grep -E '\(backport #[0-9]+)$' | wc -l)
+          if [[ $count -le 0 ]]; then
+            echo "::error::Backport PR title is not valid. It should end with '(backport #[0-9]+)'"
+            exit 1
+          fi
