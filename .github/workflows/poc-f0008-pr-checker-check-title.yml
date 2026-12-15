@@ -1,0 +1,27 @@
+# PoC mirror of StarRocks/starrocks .github/workflows/pr-checker.yml
+# Job title-check / step "check backport pr's title" (flow F0008).
+name: POC-F0008-PR-CHECKER-CHECK-TITLE
+
+on:
+  pull_request_target:
+    branches:
+      - 'branch*'
+    types:
+      - opened
+      - reopened
+      - edited
+      - synchronize
+
+jobs:
+  title-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: check backport pr's title
+        if: github.base_ref != 'main' && contains(toJson(github.event.pull_request.body), '[x] This is a backport pr')
+        run: |
+          PR_TITLE=$(echo "${{ github.event.pull_request.title }}")
+          count=$(echo $PR_TITLE | grep -E '\(backport #[0-9]+)$' | wc -l)
+          if [[ $count -le 0 ]]; then
+            echo "::error::Backport PR title is not valid. It should end with '(backport #[0-9]+)'"
+            exit 1
+          fi

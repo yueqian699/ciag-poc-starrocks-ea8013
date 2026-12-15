@@ -1,0 +1,22 @@
+# PoC mirror of StarRocks/starrocks .github/workflows/ci-pipeline.yml
+# Job sonarcloud-fe-checker / step "Analyze FE" (flow F0005).
+# Minimal: only the reported sink line is kept; thrift/maven env setup omitted.
+name: POC-F0005-CI-PIPELINE-SONAR
+
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+    branches:
+      - main
+
+jobs:
+  sonarcloud-fe-checker:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Analyze FE
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mvn -B -DskipTests verify org.sonarsource.scanner.maven:sonar-maven-plugin:sonar -Dsonar.projectKey=StarRocks_starrocks -Dsonar.pullrequest.key=${{ github.event.number }} -Dsonar.pullrequest.base=${{ github.base_ref }} -Dsonar.pullrequest.branch=${{ github.head_ref }}
